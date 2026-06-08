@@ -1,0 +1,31 @@
+{
+  "name": "booking-manager",
+  "version": "0.1.0",
+  "description": "API + browser extension for automating booking platform actions (starting with Booking.com)",
+  "type": "module",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "dev": "vite --mode development",
+    "build": "vite build --mode production && bestzip build.zip build/*",
+    "server:dev": "node server/src/index.js",
+    "start": "node server/src/index.js",
+    "preview": "vite preview --mode production",
+    "fmt": "prettier --write '**/*.{ts,js,json,md}'"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@crxjs/vite-plugin": "^2.0.0-beta.19",
+    "@types/chrome": "^0.0.246",
+    "bestzip": "^2.2.1",
+    "prettier": "^3.0.3",
+    "typescript": "^5.2.2",
+    "vite": "^4.4.11"
+  },
+  "license": "MIT"
+}

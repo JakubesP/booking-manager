@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Booking Manager</title>
+    <style>
+      :root {
+        --open: #2f9e57;
+        --busy: #d0473a;
+        --border: #e7e7e7;
+        --muted: #6b6b6b;
+        --blue: #0071c2;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        min-width: 320px;
+        display: flex;
+        flex-direction: column;
+        font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        font-size: 13px;
+        color: #262626;
+        background: #fff;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--border);
+        flex: 0 0 auto;
+      }
+      header h1 {
+        font-size: 14px;
+        margin: 0;
+        white-space: nowrap;
+      }
+      .legend {
+        display: flex;
+        gap: 10px;
+        font-size: 11px;
+        color: var(--muted);
+        align-items: center;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+      }
+      .dot {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        margin-right: 5px;
+        vertical-align: middle;
+      }
+      .dot.open {
+        background: #e6f4ea;
+        box-shadow: inset 0 0 0 1px var(--open);
+      }
+      .dot.busy {
+        background: #fde8e6;
+        box-shadow: inset 0 0 0 1px var(--busy);
+      }
+      button#refresh {
+        border: 1px solid var(--blue);
+        color: var(--blue);
+        background: #fff;
+        border-radius: 6px;
+        padding: 5px 12px;
+        cursor: pointer;
+        font-size: 12px;
+      }
+      button#refresh:hover {
+        background: #f0f7fc;
+      }
+      #safety {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 7px 12px;
+        font-size: 12px;
+        border-bottom: 1px solid var(--border);
+        background: #fff8e1;
+        color: #715200;
+        flex: 0 0 auto;
+      }
+      #safety label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+      }
+      /* When test mode is OFF, warn that clicks write to Booking. */
+      body:has(#dryrun:not(:checked)) #safety {
+        background: #fdecea;
+        color: var(--busy);
+      }
+      #status {
+        padding: 7px 12px;
+        font-size: 12px;
+        color: var(--muted);
+        border-bottom: 1px solid var(--border);
+        flex: 0 0 auto;
+      }
+      #status.err {
+        color: var(--busy);
+      }
+      #grid {
+        flex: 1 1 auto;
+        overflow: auto;
+        min-height: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Kalendarz dostępności</h1>
+      <div class="legend">
+        <span><span class="dot open"></span>otwarty</span>
+        <span><span class="dot busy"></span>zajęty</span>
+        <button id="refresh">Odśwież</button>
+      </div>
+    </header>
+    <div id="safety">
+      <label>
+        <input type="checkbox" id="dryrun" checked />
+        Tryb testowy — nie zmienia strony (odznacz, aby zapisywać na Booking)
+      </label>
+    </div>
+    <div id="status"></div>
+    <div id="grid"></div>
+    <script type="module" src="/src/popup/index.ts"></script>
+  </body>
+</html>
