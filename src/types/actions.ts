@@ -29,8 +29,23 @@ export interface ListBookingAvailabilityAction extends BaseAction {
   platform?: 'booking'
 }
 
+export interface SetBookingPriceAction extends BaseAction {
+  type: 'set_booking_price'
+  platform?: 'booking'
+  atlas_id?: string
+  calendar_url: string
+  hotel_id?: string
+  room_id?: string
+  rate_plan_id: string
+  check_in: string
+  check_out: string
+  price: number
+  currency?: string
+}
+
 export type Action =
   | PingTabAction
   | SetBookingAvailabilityAction
   | ListBookingAvailabilityAction
+  | SetBookingPriceAction
   | BaseAction

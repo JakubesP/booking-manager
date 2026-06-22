@@ -1,8 +1,9 @@
-import type { SetBookingAvailabilityAction } from '../../../types/actions'
+import type { SetBookingAvailabilityAction, SetBookingPriceAction } from '../../../types/actions'
 import type { RuntimeRequest } from '../../../types/runtime'
 import { RuntimeMessenger } from './runtimeMessenger'
 import { executeSetBookingAvailability } from './actions/SetBookingAvailability'
 import { executeListBookingAvailability } from './actions/ListBookingAvailability'
+import { executeSetBookingPrice } from './actions/SetBookingPrice'
 
 export class ContentScriptManager {
   public initialize(): void {
@@ -34,6 +35,12 @@ export class ContentScriptManager {
 
           if (isSetBookingAvailabilityAction(action)) {
             const result = await executeSetBookingAvailability(action)
+            RuntimeMessenger.sendActionReport(sendResponse, action, result)
+            return
+          }
+
+          if (isSetBookingPriceAction(action)) {
+            const result = await executeSetBookingPrice(action)
             RuntimeMessenger.sendActionReport(sendResponse, action, result)
             return
           }
@@ -82,5 +89,15 @@ function isSetBookingAvailabilityAction(action: any): action is SetBookingAvaila
     typeof action?.check_in === 'string' &&
     typeof action?.check_out === 'string' &&
     typeof action?.available === 'boolean'
+  )
+}
+
+function isSetBookingPriceAction(action: any): action is SetBookingPriceAction {
+  return (
+    action?.type === 'set_booking_price' &&
+    typeof action?.rate_plan_id === 'string' &&
+    typeof action?.check_in === 'string' &&
+    typeof action?.check_out === 'string' &&
+    typeof action?.price === 'number'
   )
 }

@@ -17,19 +17,26 @@ export class TabController {
       throw new Error(`Unknown platform: ${options.platform}`)
     }
 
+    // no_navigate: act on the already-open Booking tab as-is (don't navigate or
+    // open a new tab). Used by "load grid from the currently open page".
+    const noNavigate = action?.no_navigate === true
     const targetUrl = this.resolveTargetUrl(action, platform.hostDashboardUrl)
 
     let tab = await this.findPlatformTab(platform.domains)
-    if (!tab && options.openIfMissing) {
+    if (!tab && !noNavigate && options.openIfMissing) {
       tab = await this.createTab(targetUrl)
     }
 
     if (!tab || tab.id == null) {
-      throw new Error(`No open tab found for ${platform.label}`)
+      throw new Error(
+        noNavigate
+          ? 'Brak otwartej karty Booking — otwórz kalendarz dostępności i spróbuj ponownie.'
+          : `No open tab found for ${platform.label}`,
+      )
     }
     const tabId = tab.id
 
-    if (targetUrl && !this.urlsMatch(tab.url, targetUrl)) {
+    if (!noNavigate && targetUrl && !this.urlsMatch(tab.url, targetUrl)) {
       tab = await this.updateTab(tabId, targetUrl)
     }
 

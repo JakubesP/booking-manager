@@ -1,6 +1,9 @@
+export type PlatformCapability = 'list_availability' | 'set_availability' | 'set_price'
+
 export interface PlatformConfig {
   name: string
   label: string
+  capabilities: PlatformCapability[]
   domains: string[]
   contentScriptMatches: string[]
   hostPermissions: string[]
@@ -12,6 +15,7 @@ export const PLATFORMS: Record<'booking', PlatformConfig> = {
   booking: {
     name: 'booking',
     label: 'Booking.com',
+    capabilities: ['list_availability', 'set_availability', 'set_price'],
     domains: ['booking.com', 'admin.booking.com', 'secure-admin.booking.com'],
     contentScriptMatches: [
       'https://admin.booking.com/*',

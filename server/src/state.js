@@ -55,8 +55,13 @@ export function pickRandomClient() {
     candidates.push(client)
   })
   if (candidates.length === 0) return null
-  const idx = Math.floor(Math.random() * candidates.length)
-  return candidates[idx]
+
+  // Prefer our own extension when several extensions share this WS server
+  // (e.g. another extension connected to the same localhost port).
+  const preferred = candidates.filter((c) => String(c.source || '').includes('booking-manager'))
+  const pool = preferred.length > 0 ? preferred : candidates
+  const idx = Math.floor(Math.random() * pool.length)
+  return pool[idx]
 }
 
 export function createPendingRequest(requestId, payload) {

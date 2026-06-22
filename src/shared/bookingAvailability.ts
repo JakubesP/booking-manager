@@ -1,8 +1,15 @@
+export interface RatePlan {
+  id: string
+  name: string
+}
+
 export interface RoomAvailability {
   room_id: string
   name: string
   // date (YYYY-MM-DD) -> true when the day is unavailable (zajęty)
   cells: Record<string, boolean>
+  // Rate plans for this room (used by the price feature).
+  ratePlans: RatePlan[]
 }
 
 export interface ListAvailabilityData {
@@ -23,7 +30,11 @@ export function scrapeAvailability(root: ParentNode, calendarUrl = ''): ListAvai
     const name = extractRoomName(roomEl) || `Pokój ${roomId}`
     const cells: Record<string, boolean> = {}
 
-    for (const cellEl of Array.from(roomEl.querySelectorAll('[data-test-id^="cell-"]'))) {
+    // On a fully rendered page several rows (status, rooms-to-sell, rate plans)
+    // all carry the same cell-<date> ids. Availability lives in the status row,
+    // so scope to it; fall back to the whole room for simpler/older markup.
+    const cellScope = roomEl.querySelector('[data-test-id="status-row"]') || roomEl
+    for (const cellEl of Array.from(cellScope.querySelectorAll('[data-test-id^="cell-"]'))) {
       const id = cellEl.getAttribute('data-test-id') || ''
       const match = id.match(/^cell-(\d{4}-\d{2}-\d{2})$/)
       if (!match) continue
@@ -31,7 +42,7 @@ export function scrapeAvailability(root: ParentNode, calendarUrl = ''): ListAvai
       dateSet.add(match[1])
     }
 
-    return { room_id: roomId, name, cells }
+    return { room_id: roomId, name, cells, ratePlans: scrapeRatePlans(roomEl, roomId) }
   })
 
   return { rooms, dates: Array.from(dateSet).sort(), calendar_url: calendarUrl }
@@ -42,6 +53,34 @@ function extractRoomName(roomEl: Element): string {
   const raw = titleEl?.textContent || ''
   return raw
     .replace(/\(ID poko[^)]*\)/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+// Rate-plan name buttons carry ids like "room-1511693201-rate-59159669-name-...".
+function scrapeRatePlans(roomEl: Element, roomId: string): RatePlan[] {
+  const out: RatePlan[] = []
+  const seen = new Set<string>()
+  const idPattern = new RegExp(`^room-${roomId}-rate-(\\d+)-name`)
+
+  for (const el of Array.from(roomEl.querySelectorAll('[id*="-rate-"]'))) {
+    const id = el.getAttribute('id') || ''
+    const match = id.match(idPattern)
+    if (!match) continue
+    const rateId = match[1]
+    if (seen.has(rateId)) continue
+    seen.add(rateId)
+    out.push({ id: rateId, name: cleanRateName(el.textContent || '') || `Plan ${rateId}` })
+  }
+
+  return out
+}
+
+function cleanRateName(raw: string): string {
+  // Strip the occupancy badge ("× 4") and trailing action labels ("Edytuj"/"Ustawienia").
+  return raw
+    .split('×')[0]
+    .replace(/\s*(Edytuj|Ustawienia)\s*$/i, '')
     .replace(/\s+/g, ' ')
     .trim()
 }

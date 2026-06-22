@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "vite --mode development",
-    "build": "vite build --mode production && bestzip build.zip build/*",
+    "build": "vite build --mode production && rm -f build.zip && bestzip build.zip build/*",
     "server:dev": "node server/src/index.js",
     "start": "node server/src/index.js",
     "preview": "vite preview --mode production",
@@ -17,6 +17,7 @@
   "dependencies": {
     "cors": "^2.8.5",
     "express": "^4.21.2",
+    "swagger-ui-express": "^5.0.1",
     "ws": "^8.18.0"
   },
   "devDependencies": {

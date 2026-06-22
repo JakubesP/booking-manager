@@ -72,8 +72,11 @@ export async function executeSetBookingAvailability(
   const targetUnavailable = !available
   const dateResults: DateResult[] = []
 
+  // Scope to the status row: on live pages other rows reuse the same cell-<date> ids.
+  const grid = (room.querySelector('[data-test-id="status-row"]') as HTMLElement | null) || room
+
   for (const date of dates) {
-    const outcome = await processDateCell(room, date, targetUnavailable, dryRun)
+    const outcome = await processDateCell(grid, date, targetUnavailable, dryRun)
     dateResults.push(outcome)
   }
 

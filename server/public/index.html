@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Booking Manager — panel</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <strong>Booking Manager</strong>
+        <span id="health" class="pill pill--muted">sprawdzam…</span>
+      </div>
+      <div class="topbar__right">
+        <input id="instanceId" type="text" placeholder="Instancja (kod)" autocomplete="off" title="Kod instancji rozszerzenia (z panelu). Puste = dowolne podłączone booking-manager." />
+        <input id="apiKey" type="password" placeholder="API key (opcjonalnie)" autocomplete="off" />
+        <a class="btn btn--ghost" href="/api/docs" target="_blank" rel="noreferrer">Swagger API</a>
+      </div>
+    </header>
+
+    <nav id="platformTabs" class="tabs" aria-label="Platformy"></nav>
+
+    <nav class="section-tabs">
+      <button class="section-tab active" data-sec="availability" type="button">Dostępność</button>
+      <button class="section-tab" data-sec="price" type="button">Ceny</button>
+      <button class="section-tab" data-sec="settings" type="button">Ustawienia</button>
+    </nav>
+
+    <!-- AVAILABILITY -->
+    <section id="sec-availability" class="section active">
+      <div class="loader">
+        <label>atlas_id<select id="availAtlas"></select></label>
+        <label>od<input id="availFrom" type="date" /></label>
+        <label>do<input id="availTo" type="date" /></label>
+        <label class="check"><input id="availDry" type="checkbox" checked /> tryb testowy</label>
+        <button id="availLoad" class="btn" type="button">Wczytaj siatkę</button>
+        <button id="availLoadOpen" class="btn btn--ghost" type="button" title="Wczytaj kalendarz otwarty w przeglądarce — daty bierze ze strony">Z otwartej strony</button>
+      </div>
+      <div id="availGrid" class="grid-wrap">
+        <div class="empty">Wybierz atlas i zakres, potem „Wczytaj siatkę".</div>
+      </div>
+    </section>
+
+    <!-- PRICE -->
+    <section id="sec-price" class="section">
+      <div class="toggle" role="tablist">
+        <button id="pvSimple" class="active" type="button">Prosty</button>
+        <button id="pvGrid" type="button">Siatka</button>
+      </div>
+
+      <div id="price-simple" class="subview active">
+        <form id="priceForm" class="form" style="max-width: 460px">
+          <label>atlas_id<input name="atlas_id" required placeholder="villa-krakow-room-1" /></label>
+          <div class="row">
+            <label>room_id (opcjonalnie)<input name="room_id" placeholder="1511693201" /></label>
+            <label>rate_plan_id<input name="rate_plan_id" required placeholder="Standard Rate" /></label>
+          </div>
+          <div class="row">
+            <label>check_in<input name="check_in" type="date" required /></label>
+            <label>check_out<input name="check_out" type="date" required /></label>
+          </div>
+          <div class="row">
+            <label>cena / noc<input name="price" type="number" min="1" step="1" required placeholder="350" /></label>
+            <label>waluta<input name="currency" placeholder="PLN" /></label>
+          </div>
+          <label class="check"><input type="checkbox" name="dry_run" checked /> Tryb testowy (dry-run)</label>
+          <button class="btn" type="submit">Wyślij</button>
+        </form>
+      </div>
+
+      <div id="price-grid" class="subview">
+        <div class="loader">
+          <label>atlas_id<select id="priceAtlas"></select></label>
+          <label>od<input id="priceFrom" type="date" /></label>
+          <label>do<input id="priceTo" type="date" /></label>
+          <button id="priceLoad" class="btn btn--ghost" type="button">Wczytaj siatkę</button>
+          <button id="priceLoadOpen" class="btn btn--ghost" type="button" title="Wczytaj kalendarz otwarty w przeglądarce">Z otwartej strony</button>
+        </div>
+        <div class="loader">
+          <label>plan taryfowy<select id="priceRate"></select></label>
+          <label>cena / noc<input id="priceVal" type="number" min="1" step="1" placeholder="350" /></label>
+          <label>waluta<input id="priceCur" type="text" value="PLN" /></label>
+          <label class="check"><input id="priceDry" type="checkbox" checked /> tryb testowy</label>
+          <button id="priceApply" class="btn" type="button" disabled>Zastosuj do zaznaczonych (0)</button>
+        </div>
+        <div id="priceGrid" class="grid-wrap">
+          <div class="empty">Wczytaj siatkę, zaznacz komórki, podaj cenę i „Zastosuj".</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="sec-settings" class="section">
+      <div class="layout">
+        <div class="col">
+          <div class="card">
+            <h2>Atlas (mapowanie)</h2>
+            <p class="hint">atlas_id → hotel_id / room_id / ses.</p>
+            <form id="atlasForm" class="form">
+              <label>atlas_id<input name="atlas_id" required placeholder="villa-krakow-room-1" /></label>
+              <div class="row">
+                <label>hotel_id<input name="hotel_id" required placeholder="15116932" /></label>
+                <label>room_id<input name="room_id" placeholder="1511693201" /></label>
+              </div>
+              <label>ses<input name="ses" placeholder="token sesji z Extranetu" /></label>
+              <button class="btn btn--ghost" type="submit">Zapisz mapowanie</button>
+            </form>
+            <div id="atlasList" class="list"></div>
+          </div>
+        </div>
+        <div class="col">
+          <div class="card">
+            <h2>Połączone rozszerzenia</h2>
+            <p class="hint">Siatka i akcje wymagają włączonego „Sterowanie z serwera/API" w panelu rozszerzenia.</p>
+            <button id="refreshStatus" class="btn btn--ghost" type="button">Odśwież</button>
+            <div id="clients" class="list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="output">
+      <div class="output__head">Odpowiedź API <button id="clearOut" class="btn btn--ghost btn--sm">wyczyść</button></div>
+      <pre id="out">—</pre>
+    </footer>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

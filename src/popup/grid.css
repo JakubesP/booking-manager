@@ -112,6 +112,13 @@ button.cell.busy {
   background: var(--cal-busy-bg);
   box-shadow: inset 0 0 0 1px var(--cal-busy-bd);
 }
+button.cell.sel {
+  background: #fff;
+}
+button.cell.sel.on {
+  background: #d7ebff;
+  box-shadow: inset 0 0 0 2px var(--blue, #0071c2);
+}
 button.cell:hover {
   filter: brightness(0.95);
 }

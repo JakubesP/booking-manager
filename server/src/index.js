@@ -1,6 +1,8 @@
 import http from 'node:http'
-import { URL } from 'node:url'
+import { URL, fileURLToPath } from 'node:url'
+import { dirname, resolve } from 'node:path'
 import express from 'express'
+import swaggerUi from 'swagger-ui-express'
 import cors from 'cors'
 import { WebSocketServer } from 'ws'
 
@@ -17,7 +19,6 @@ import {
 } from './config.js'
 import {
   buildActionEnvelope,
-  buildBookingCalendarUrl,
   clampTimeout,
   compareIsoDates,
   dateMinusDays,
@@ -38,10 +39,24 @@ import {
   touchClient,
 } from './state.js'
 import { getAtlasEntry, listAtlasEntries, upsertAtlasEntry } from './atlasStore.js'
+import { getPlatform, listPlatforms } from './platforms.js'
+import { buildOpenApiSpec } from './openapi.js'
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const PUBLIC_DIR = resolve(__dirname, '../public')
 
 const app = express()
 app.use(cors())
 app.use(express.json({ limit: '1mb' }))
+
+// Swagger UI + raw spec are public (registered before the API-key gate).
+const openApiSpec = buildOpenApiSpec()
+app.get(`${API_PREFIX}/openapi.json`, (_req, res) => res.json(openApiSpec))
+app.use(
+  `${API_PREFIX}/docs`,
+  swaggerUi.serve,
+  swaggerUi.setup(openApiSpec, { customSiteTitle: 'Booking Manager API', customCss: '.swagger-ui .topbar { display: none }' }),
+)
 
 function requireApiKey(req, res, next) {
   if (!API_KEY) return next()
@@ -77,6 +92,13 @@ app.get(`${API_PREFIX}/clients`, (_req, res) => {
   res.json({
     success: true,
     clients: listClients(),
+  })
+})
+
+app.get(`${API_PREFIX}/platforms`, (_req, res) => {
+  res.json({
+    success: true,
+    data: listPlatforms(),
   })
 })
 
@@ -143,14 +165,20 @@ app.post(`${API_PREFIX}/actions/execute`, async (req, res) => {
   }
 })
 
-app.post(`${API_PREFIX}/booking/availability`, async (req, res) => {
+async function handleAvailability(platformName, req, res) {
   try {
-    const instanceId = String(req.body?.instance_id || '').trim()
-    const atlasId = String(req.body?.atlas_id || '').trim()
-
-    if (!atlasId) {
-      return res.status(400).json({ success: false, error: 'atlas_id is required' })
+    const platform = getPlatform(platformName)
+    if (!platform) {
+      return res.status(404).json({ success: false, error: `Nieznana platforma: ${platformName}` })
     }
+    if (!platform.capabilities.includes('set_availability')) {
+      return res.status(400).json({ success: false, error: `Platforma ${platform.name} nie wspiera dostępności` })
+    }
+
+    const instanceId = String(req.body?.instance_id || '').trim()
+    const overrideUrl = String(req.body?.calendar_url || '').trim()
+    const noNavigate = req.body?.no_navigate === true
+    const atlasId = String(req.body?.atlas_id || '').trim()
 
     if (typeof req.body?.available !== 'boolean') {
       return res.status(400).json({ success: false, error: 'available (boolean) is required' })
@@ -158,7 +186,6 @@ app.post(`${API_PREFIX}/booking/availability`, async (req, res) => {
 
     const checkIn = String(req.body?.check_in || '').trim()
     const checkOut = String(req.body?.check_out || '').trim()
-
     if (!isIsoDate(checkIn) || !isIsoDate(checkOut)) {
       return res.status(400).json({ success: false, error: 'check_in and check_out must be YYYY-MM-DD' })
     }
@@ -166,12 +193,16 @@ app.post(`${API_PREFIX}/booking/availability`, async (req, res) => {
       return res.status(400).json({ success: false, error: 'check_out must be after check_in' })
     }
 
-    const atlas = getAtlasEntry(atlasId)
-    if (!atlas) {
+    // atlas_id is only required when we must build the calendar URL ourselves.
+    if (!overrideUrl && !atlasId) {
+      return res.status(400).json({ success: false, error: 'atlas_id is required (or pass calendar_url)' })
+    }
+    const atlas = atlasId ? getAtlasEntry(atlasId) : null
+    if (atlasId && !atlas) {
       return res.status(404).json({ success: false, error: `atlas_id not found: ${atlasId}` })
     }
 
-    const booking = atlas.booking && typeof atlas.booking === 'object' ? atlas.booking : {}
+    const booking = atlas?.booking && typeof atlas.booking === 'object' ? atlas.booking : {}
     const hotelId = String(req.body?.hotel_id || booking.hotel_id || '').trim()
     const roomId = String(req.body?.room_id || booking.room_id || '').trim()
     const ses = String(req.body?.ses || booking.ses || '').trim()
@@ -179,40 +210,23 @@ app.post(`${API_PREFIX}/booking/availability`, async (req, res) => {
     const source = String(req.body?.source || booking.source || 'nav').trim() || 'nav'
     const viewMode = String(req.body?.view_mode || booking.view_mode || 'LIST').trim() || 'LIST'
 
-    if (!hotelId) {
-      return res.status(400).json({ success: false, error: `hotel_id missing in atlas ${atlasId}` })
+    let calendarUrl = overrideUrl
+    if (!calendarUrl) {
+      if (!hotelId) return res.status(400).json({ success: false, error: `hotel_id missing in atlas ${atlasId}` })
+      if (!ses) {
+        return res.status(400).json({
+          success: false,
+          error: `ses missing in atlas ${atlasId}. Skopiuj go z linku „Strona główna" w Extranecie.`,
+        })
+      }
+      const from = String(req.body?.from || checkIn).trim()
+      const until = String(req.body?.until || dateMinusDays(checkOut, 1)).trim()
+      calendarUrl = platform.buildCalendarUrl({ hotelId, roomId, lang, ses, source, viewMode, from, until })
     }
-    if (!ses) {
-      return res.status(400).json({
-        success: false,
-        error:
-          `ses missing in atlas ${atlasId}. ` +
-          'You can copy it from the "Strona główna" link in Booking Extranet.',
-      })
-    }
-
-    const from = String(req.body?.from || checkIn).trim()
-    const untilDefault = dateMinusDays(checkOut, 1)
-    const until = String(req.body?.until || untilDefault).trim()
-
-    if (!isIsoDate(from) || !isIsoDate(until)) {
-      return res.status(400).json({ success: false, error: 'from and until must be YYYY-MM-DD' })
-    }
-
-    const calendarUrl = buildBookingCalendarUrl({
-      hotelId,
-      roomId,
-      lang,
-      ses,
-      source,
-      viewMode,
-      from,
-      until,
-    })
 
     const action = {
-      type: 'set_booking_availability',
-      platform: 'booking',
+      type: platform.actions.availability,
+      platform: platform.name,
       atlas_id: atlasId,
       calendar_url: calendarUrl,
       hotel_id: hotelId,
@@ -221,6 +235,7 @@ app.post(`${API_PREFIX}/booking/availability`, async (req, res) => {
       check_out: checkOut,
       available: req.body.available === true,
       dry_run: req.body?.dry_run === true,
+      no_navigate: noNavigate,
     }
 
     const timeoutMs = clampTimeout(req.body?.timeout_ms, DEFAULT_ACTION_TIMEOUT_MS, MAX_ACTION_TIMEOUT_MS)
@@ -230,6 +245,7 @@ app.post(`${API_PREFIX}/booking/availability`, async (req, res) => {
       success: true,
       data: result,
       meta: {
+        platform: platform.name,
         atlas_id: atlasId,
         calendar_url: calendarUrl,
       },
@@ -237,9 +253,192 @@ app.post(`${API_PREFIX}/booking/availability`, async (req, res) => {
   } catch (error) {
     return sendActionError(res, error)
   }
-})
+}
+
+app.post(`${API_PREFIX}/platforms/:platform/availability`, (req, res) =>
+  handleAvailability(req.params.platform, req, res),
+)
+// Wsteczna zgodność ze starym endpointem.
+app.post(`${API_PREFIX}/booking/availability`, (req, res) => handleAvailability('booking', req, res))
+
+async function handlePrice(platformName, req, res) {
+  try {
+    const platform = getPlatform(platformName)
+    if (!platform) {
+      return res.status(404).json({ success: false, error: `Nieznana platforma: ${platformName}` })
+    }
+    if (!platform.capabilities.includes('set_price')) {
+      return res.status(400).json({ success: false, error: `Platforma ${platform.name} nie wspiera cen` })
+    }
+
+    const instanceId = String(req.body?.instance_id || '').trim()
+    const overrideUrl = String(req.body?.calendar_url || '').trim()
+    const noNavigate = req.body?.no_navigate === true
+    const atlasId = String(req.body?.atlas_id || '').trim()
+    const ratePlanId = String(req.body?.rate_plan_id || '').trim()
+    const price = Number(req.body?.price)
+
+    if (!overrideUrl && !atlasId) {
+      return res.status(400).json({ success: false, error: 'atlas_id is required (or pass calendar_url)' })
+    }
+    if (!ratePlanId) {
+      return res.status(400).json({ success: false, error: 'rate_plan_id is required' })
+    }
+    if (!Number.isFinite(price) || price <= 0) {
+      return res.status(400).json({ success: false, error: 'price must be a positive number' })
+    }
+
+    const checkIn = String(req.body?.check_in || '').trim()
+    const checkOut = String(req.body?.check_out || '').trim()
+    if (!isIsoDate(checkIn) || !isIsoDate(checkOut)) {
+      return res.status(400).json({ success: false, error: 'check_in and check_out must be YYYY-MM-DD' })
+    }
+    if (compareIsoDates(checkIn, checkOut) >= 0) {
+      return res.status(400).json({ success: false, error: 'check_out must be after check_in' })
+    }
+
+    const atlas = atlasId ? getAtlasEntry(atlasId) : null
+    if (atlasId && !atlas) {
+      return res.status(404).json({ success: false, error: `atlas_id not found: ${atlasId}` })
+    }
+
+    const booking = atlas?.booking && typeof atlas.booking === 'object' ? atlas.booking : {}
+    const hotelId = String(req.body?.hotel_id || booking.hotel_id || '').trim()
+    const roomId = String(req.body?.room_id || booking.room_id || '').trim()
+    const ses = String(req.body?.ses || booking.ses || '').trim()
+    const lang = String(req.body?.lang || booking.lang || 'pl').trim() || 'pl'
+    const source = String(req.body?.source || booking.source || 'nav').trim() || 'nav'
+    const viewMode = String(req.body?.view_mode || booking.view_mode || 'LIST').trim() || 'LIST'
+    const currency = String(req.body?.currency || platform.currency || '').trim()
+
+    let calendarUrl = overrideUrl
+    if (!calendarUrl) {
+      if (!hotelId) return res.status(400).json({ success: false, error: `hotel_id missing in atlas ${atlasId}` })
+      if (!ses) return res.status(400).json({ success: false, error: `ses missing in atlas ${atlasId}` })
+      const from = String(req.body?.from || checkIn).trim()
+      const until = String(req.body?.until || dateMinusDays(checkOut, 1)).trim()
+      calendarUrl = platform.buildCalendarUrl({ hotelId, roomId, lang, ses, source, viewMode, from, until })
+    }
+
+    const action = {
+      type: platform.actions.price,
+      platform: platform.name,
+      atlas_id: atlasId,
+      calendar_url: calendarUrl,
+      hotel_id: hotelId,
+      room_id: roomId,
+      rate_plan_id: ratePlanId,
+      check_in: checkIn,
+      check_out: checkOut,
+      price,
+      currency,
+      dry_run: req.body?.dry_run === true,
+      no_navigate: noNavigate,
+    }
+
+    const timeoutMs = clampTimeout(req.body?.timeout_ms, DEFAULT_ACTION_TIMEOUT_MS, MAX_ACTION_TIMEOUT_MS)
+    const result = await executeActionAndWait({ instanceId, action, timeoutMs })
+
+    return res.json({
+      success: true,
+      data: result,
+      meta: { platform: platform.name, atlas_id: atlasId, calendar_url: calendarUrl },
+    })
+  } catch (error) {
+    return sendActionError(res, error)
+  }
+}
+
+app.post(`${API_PREFIX}/platforms/:platform/price`, (req, res) => handlePrice(req.params.platform, req, res))
+
+// Reads the live calendar (rooms × days + rate plans) via the connected extension,
+// so the web UI can render the same grid as the side panel.
+async function handleCalendar(platformName, req, res) {
+  try {
+    const platform = getPlatform(platformName)
+    if (!platform) {
+      return res.status(404).json({ success: false, error: `Nieznana platforma: ${platformName}` })
+    }
+    if (!platform.capabilities.includes('list_availability')) {
+      return res.status(400).json({ success: false, error: `Platforma ${platform.name} nie wspiera odczytu` })
+    }
+
+    const instanceId = String(req.body?.instance_id || '').trim()
+    const timeoutMs = clampTimeout(req.body?.timeout_ms, DEFAULT_ACTION_TIMEOUT_MS, MAX_ACTION_TIMEOUT_MS)
+
+    // "From the open page": scrape whatever calendar is already open in the
+    // extension's Booking tab, as-is (no atlas, no navigation, dates already set).
+    if (req.body?.from_open_page === true) {
+      const action = { type: platform.actions.list, platform: platform.name, no_navigate: true }
+      const result = await executeActionAndWait({ instanceId, action, timeoutMs })
+      const payload = result?.result?.data || null
+      return res.json({
+        success: true,
+        data: payload,
+        meta: { platform: platform.name, from_open_page: true, calendar_url: payload?.calendar_url || '' },
+      })
+    }
+
+    const atlasId = String(req.body?.atlas_id || '').trim()
+    if (!atlasId) {
+      return res.status(400).json({ success: false, error: 'atlas_id is required' })
+    }
+
+    const checkIn = String(req.body?.check_in || '').trim()
+    const checkOut = String(req.body?.check_out || '').trim()
+    if (!isIsoDate(checkIn) || !isIsoDate(checkOut) || compareIsoDates(checkIn, checkOut) >= 0) {
+      return res.status(400).json({ success: false, error: 'check_in/check_out must be YYYY-MM-DD and ordered' })
+    }
+
+    const atlas = getAtlasEntry(atlasId)
+    if (!atlas) {
+      return res.status(404).json({ success: false, error: `atlas_id not found: ${atlasId}` })
+    }
+
+    const booking = atlas.booking && typeof atlas.booking === 'object' ? atlas.booking : {}
+    const hotelId = String(req.body?.hotel_id || booking.hotel_id || '').trim()
+    const ses = String(req.body?.ses || booking.ses || '').trim()
+    const lang = String(booking.lang || 'pl').trim() || 'pl'
+    const source = String(booking.source || 'nav').trim() || 'nav'
+    const viewMode = String(booking.view_mode || 'LIST').trim() || 'LIST'
+
+    if (!hotelId) return res.status(400).json({ success: false, error: `hotel_id missing in atlas ${atlasId}` })
+    if (!ses) return res.status(400).json({ success: false, error: `ses missing in atlas ${atlasId}` })
+
+    // Empty room_id → hotel-level calendar so the grid shows all rooms.
+    const calendarUrl = platform.buildCalendarUrl({
+      hotelId,
+      roomId: '',
+      lang,
+      ses,
+      source,
+      viewMode,
+      from: checkIn,
+      until: dateMinusDays(checkOut, 1),
+    })
+
+    const action = { type: platform.actions.list, platform: platform.name, calendar_url: calendarUrl, hotel_id: hotelId }
+    const result = await executeActionAndWait({ instanceId, action, timeoutMs })
+
+    // Unwrap the extension's ActionResult so the UI gets {rooms, dates, ...} directly.
+    const payload = result?.result?.data || null
+    return res.json({ success: true, data: payload, meta: { platform: platform.name, atlas_id: atlasId, calendar_url: calendarUrl } })
+  } catch (error) {
+    return sendActionError(res, error)
+  }
+}
+
+app.post(`${API_PREFIX}/platforms/:platform/calendar`, (req, res) => handleCalendar(req.params.platform, req, res))
+
+// Static management UI (served at /). Registered last so it never shadows /api.
+app.use(express.static(PUBLIC_DIR))
 
 app.use((req, res) => {
+  if (req.path === '/' || !req.path.startsWith('/api')) {
+    return res.status(404).sendFile(resolve(PUBLIC_DIR, 'index.html'), (err) => {
+      if (err) res.status(404).json({ success: false, error: 'Not Found', path: req.path })
+    })
+  }
   res.status(404).json({ success: false, error: 'Not Found', path: req.path })
 })
 

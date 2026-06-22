@@ -11,6 +11,7 @@
         --border: #e7e7e7;
         --muted: #6b6b6b;
         --blue: #0071c2;
+        --blue-dark: #005a9e;
       }
       * {
         box-sizing: border-box;
@@ -34,7 +35,7 @@
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        padding: 10px 12px;
+        padding: 10px 12px 8px;
         border-bottom: 1px solid var(--border);
         flex: 0 0 auto;
       }
@@ -42,6 +43,13 @@
         font-size: 14px;
         margin: 0;
         white-space: nowrap;
+      }
+      .platform {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .platform strong {
+        color: var(--blue);
       }
       .legend {
         display: flex;
@@ -80,6 +88,29 @@
       button#refresh:hover {
         background: #f0f7fc;
       }
+      .tabs {
+        display: flex;
+        gap: 4px;
+        padding: 8px 12px 0;
+        border-bottom: 1px solid var(--border);
+        flex: 0 0 auto;
+      }
+      .tab {
+        border: 1px solid var(--border);
+        border-bottom: none;
+        background: #eef0f3;
+        padding: 6px 14px;
+        border-radius: 8px 8px 0 0;
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+      .tab.active {
+        background: #fff;
+        color: #262626;
+        margin-bottom: -1px;
+      }
       #safety {
         display: flex;
         align-items: center;
@@ -97,7 +128,6 @@
         gap: 6px;
         cursor: pointer;
       }
-      /* When test mode is OFF, warn that clicks write to Booking. */
       body:has(#dryrun:not(:checked)) #safety {
         background: #fdecea;
         color: var(--busy);
@@ -112,22 +142,135 @@
       #status.err {
         color: var(--busy);
       }
-      #grid {
+      .view {
         flex: 1 1 auto;
         overflow: auto;
         min-height: 0;
+      }
+      .view.hidden {
+        display: none;
+      }
+      .ptoggle {
+        display: inline-flex;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        overflow: hidden;
+        margin: 12px 12px 0;
+      }
+      .ptoggle button {
+        border: none;
+        background: #fff;
+        padding: 6px 14px;
+        cursor: pointer;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .ptoggle button.active {
+        background: var(--blue);
+        color: #fff;
+      }
+      .psub {
+        display: none;
+        padding: 12px;
+      }
+      .psub.active {
+        display: block;
+      }
+      #priceGridEl {
+        overflow: auto;
+        margin-top: 10px;
+      }
+      .pform {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        max-width: 420px;
+      }
+      .pform label {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .pform input,
+      .pform select {
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        font-size: 14px;
+        color: #262626;
+      }
+      .prow {
+        display: flex;
+        gap: 10px;
+      }
+      .prow > label {
+        flex: 1;
+      }
+      .btn {
+        align-self: flex-start;
+        border: 1px solid var(--blue);
+        background: var(--blue);
+        color: #fff;
+        border-radius: 6px;
+        padding: 8px 16px;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      .btn:hover {
+        background: var(--blue-dark);
+      }
+      .btn:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      #settings {
+        flex: 0 0 auto;
+        border-top: 1px solid var(--border);
+        padding: 7px 12px;
+        font-size: 11px;
+        color: var(--muted);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      #settings label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+      }
+      #settings .code input {
+        width: 112px;
+        padding: 2px 6px;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        font-size: 11px;
+        font-family: ui-monospace, monospace;
       }
     </style>
   </head>
   <body>
     <header>
-      <h1>Kalendarz dostępności</h1>
+      <div>
+        <h1>Booking Manager</h1>
+        <div class="platform">Platforma: <strong id="platformName">—</strong></div>
+      </div>
       <div class="legend">
         <span><span class="dot open"></span>otwarty</span>
         <span><span class="dot busy"></span>zajęty</span>
         <button id="refresh">Odśwież</button>
       </div>
     </header>
+
+    <nav class="tabs">
+      <button class="tab active" data-view="grid" type="button">Dostępność</button>
+      <button class="tab" data-view="price" type="button">Ceny</button>
+    </nav>
+
     <div id="safety">
       <label>
         <input type="checkbox" id="dryrun" checked />
@@ -135,7 +278,55 @@
       </label>
     </div>
     <div id="status"></div>
-    <div id="grid"></div>
+
+    <div id="grid" class="view"></div>
+
+    <div id="priceView" class="view hidden">
+      <div class="ptoggle">
+        <button id="pvSimple" class="active" type="button">Prosty</button>
+        <button id="pvGrid" type="button">Siatka</button>
+      </div>
+
+      <div id="priceSimple" class="psub active">
+        <form id="priceForm" class="pform">
+          <label>Pokój<select id="priceRoom"></select></label>
+          <label>Plan taryfowy<select id="priceRate"></select></label>
+          <div class="prow">
+            <label>Od<input type="date" id="priceFrom" required /></label>
+            <label>Do<input type="date" id="priceTo" required /></label>
+          </div>
+          <div class="prow">
+            <label>Cena / noc<input type="number" id="priceValue" min="1" step="1" required placeholder="350" /></label>
+            <label>Waluta<input type="text" id="priceCurrency" value="PLN" /></label>
+          </div>
+          <button id="priceSubmit" class="btn" type="submit">Ustaw cenę</button>
+        </form>
+      </div>
+
+      <div id="priceGridSub" class="psub">
+        <div class="pform">
+          <label>Plan taryfowy<select id="priceGridRate"></select></label>
+          <div class="prow">
+            <label>Cena / noc<input type="number" id="priceGridVal" min="1" step="1" placeholder="350" /></label>
+            <label>Waluta<input type="text" id="priceGridCur" value="PLN" /></label>
+          </div>
+          <button id="priceGridApply" class="btn" type="button" disabled>Zastosuj do zaznaczonych (0)</button>
+        </div>
+        <div id="priceGridEl"></div>
+      </div>
+    </div>
+
+    <footer id="settings">
+      <label title="Pozwól serwerowi/API/web UI sterować rozszerzeniem przez WebSocket">
+        <input type="checkbox" id="wsEnable" />
+        Sterowanie z serwera / API
+      </label>
+      <label class="code" title="Kod tej instancji — wpisz go w web UI/serwerze, aby kierować akcje właśnie tutaj">
+        Kod: <input type="text" id="instanceCode" spellcheck="false" autocomplete="off" />
+      </label>
+      <span id="wsStatus"></span>
+    </footer>
+
     <script type="module" src="/src/popup/index.ts"></script>
   </body>
 </html>
